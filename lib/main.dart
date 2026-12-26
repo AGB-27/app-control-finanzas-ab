@@ -71,10 +71,7 @@ class ControlGastosApp extends StatelessWidget {
           backgroundColor: azulPrincipal,
           foregroundColor: Colors.white,
         ),
-        dividerTheme: const DividerThemeData(
-          color: bordeAzul,
-          thickness: 0.7,
-        ),
+        dividerTheme: const DividerThemeData(color: bordeAzul, thickness: 0.7),
       ),
       home: const HomePage(),
     );

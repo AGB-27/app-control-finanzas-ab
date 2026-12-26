@@ -17,9 +17,14 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final StorageService _storage = StorageService();
   final List<Movimiento> _movimientos = [];
+  final TextEditingController _busquedaController = TextEditingController();
+
   late DateTime _mesSeleccionado;
   double? _ultimaCotizacionUSD;
   bool _cargando = true;
+
+  String _textoBusqueda = '';
+  MedioPago? _filtroMedioPago; // null = Todos
 
   @override
   void initState() {
@@ -27,6 +32,12 @@ class _HomePageState extends State<HomePage> {
     final ahora = DateTime.now();
     _mesSeleccionado = DateTime(ahora.year, ahora.month);
     _cargarDatos();
+  }
+
+  @override
+  void dispose() {
+    _busquedaController.dispose();
+    super.dispose();
   }
 
   Future<void> _cargarDatos() async {
@@ -56,23 +67,128 @@ class _HomePageState extends State<HomePage> {
       await _storage.exportarCSV(_movimientos);
     } catch (e) {
       if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Error al exportar CSV: $e')));
+    }
+  }
+
+  Future<void> _exportarBackupJSON() async {
+    if (_movimientos.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error al exportar CSV: $e'),
+        const SnackBar(
+          content: Text('No hay movimientos para respaldar todavía.'),
         ),
       );
+      return;
+    }
+
+    try {
+      await _storage.exportarBackupJSON(_movimientos);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error al exportar backup: $e')));
+    }
+  }
+
+  Future<void> _importarBackupJSON() async {
+    try {
+      final resultado = await _storage.importarBackupJSON();
+      if (resultado == null || !mounted) return;
+
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('¿Restaurar backup?'),
+          content: Text(
+            'Se encontraron ${resultado.movimientos.length} movimientos en el archivo.\n\n'
+            'Esto va a reemplazar los datos actuales en este teléfono.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Restaurar'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmar == true && mounted) {
+        setState(() {
+          _movimientos
+            ..clear()
+            ..addAll(resultado.movimientos);
+          if (resultado.ultimaCotizacionUSD != null) {
+            _ultimaCotizacionUSD = resultado.ultimaCotizacionUSD;
+          }
+        });
+        await _storage.guardarMovimientos(_movimientos);
+        if (resultado.ultimaCotizacionUSD != null) {
+          await _storage.guardarUltimaCotizacionUSD(
+            resultado.ultimaCotizacionUSD!,
+          );
+        }
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Backup restaurado (${resultado.movimientos.length} movimientos).',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error al importar backup: $e')));
     }
   }
 
   List<Movimiento> get _movimientosDelMes {
     final filtrados = _movimientos
-        .where((m) =>
-            m.fecha.year == _mesSeleccionado.year &&
-            m.fecha.month == _mesSeleccionado.month)
+        .where(
+          (m) =>
+              m.fecha.year == _mesSeleccionado.year &&
+              m.fecha.month == _mesSeleccionado.month,
+        )
         .toList();
     filtrados.sort((a, b) => b.fecha.compareTo(a.fecha));
     return filtrados;
   }
+
+  List<Movimiento> get _movimientosFiltrados {
+    final consulta = _textoBusqueda.trim().toLowerCase();
+
+    return _movimientosDelMes.where((m) {
+      // Filtro por medio de pago (solo aplica a gastos; si hay un medio seleccionado, oculta ingresos)
+      if (_filtroMedioPago != null) {
+        if (m.tipo != TipoMovimiento.gasto || m.medioPago != _filtroMedioPago) {
+          return false;
+        }
+      }
+
+      // Filtro por texto (busca en descripción o categoría)
+      if (consulta.isNotEmpty) {
+        final enDescripcion = m.descripcion.toLowerCase().contains(consulta);
+        final enCategoria = m.categoria.toLowerCase().contains(consulta);
+        if (!enDescripcion && !enCategoria) {
+          return false;
+        }
+      }
+
+      return true;
+    }).toList();
+  }
+
+  bool get _hayFiltrosActivos =>
+      _textoBusqueda.trim().isNotEmpty || _filtroMedioPago != null;
 
   double get _totalIngresos => _movimientosDelMes
       .where((m) => m.tipo == TipoMovimiento.ingreso)
@@ -90,6 +206,14 @@ class _HomePageState extends State<HomePage> {
         _mesSeleccionado.year,
         _mesSeleccionado.month + delta,
       );
+    });
+  }
+
+  void _limpiarFiltros() {
+    setState(() {
+      _busquedaController.clear();
+      _textoBusqueda = '';
+      _filtroMedioPago = null;
     });
   }
 
@@ -161,18 +285,59 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final movimientosMes = _movimientosDelMes;
-    final tieneIngresos =
-        movimientosMes.any((m) => m.tipo == TipoMovimiento.ingreso);
+    final movimientosFiltrados = _movimientosFiltrados;
+    final tieneIngresos = movimientosMes.any(
+      (m) => m.tipo == TipoMovimiento.ingreso,
+    );
+
+    // Subtotal neto de los movimientos que están visibles con el filtro actual
+    final subtotalFiltrado = movimientosFiltrados.fold<double>(
+      0.0,
+      (suma, m) => m.tipo == TipoMovimiento.ingreso
+          ? suma + m.montoEnARS
+          : suma - m.montoEnARS,
+    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ordená tus finanzas'),
+        title: const Text('Control de Finanzas AB'),
         centerTitle: false,
         actions: [
-          IconButton(
-            onPressed: _exportarCSV,
-            icon: const Icon(Icons.download_rounded),
-            tooltip: 'Exportar a CSV',
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded),
+            tooltip: 'Opciones y backups',
+            onSelected: (opcion) {
+              if (opcion == 'csv') _exportarCSV();
+              if (opcion == 'export_json') _exportarBackupJSON();
+              if (opcion == 'import_json') _importarBackupJSON();
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'csv',
+                child: ListTile(
+                  leading: Icon(Icons.table_chart_outlined),
+                  title: Text('Exportar CSV'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'export_json',
+                child: ListTile(
+                  leading: Icon(Icons.save_alt_rounded),
+                  title: Text('Exportar backup (JSON)'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'import_json',
+                child: ListTile(
+                  leading: Icon(Icons.restore_rounded),
+                  title: Text('Importar backup (JSON)'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -194,9 +359,8 @@ class _HomePageState extends State<HomePage> {
                       ),
                       Text(
                         formatearMesAnio(_mesSeleccionado),
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
                       ),
                       IconButton.filledTonal(
                         onPressed: () => _cambiarMes(1),
@@ -223,19 +387,13 @@ class _HomePageState extends State<HomePage> {
                         children: [
                           Text(
                             'Disponible (equivalente en ARS)',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: colors.onSurfaceVariant),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             formatearARS(_disponible),
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineLarge
+                            style: Theme.of(context).textTheme.headlineLarge
                                 ?.copyWith(
                                   fontWeight: FontWeight.bold,
                                   color: _disponible < 0
@@ -271,7 +429,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
 
-                // Gráfico de torta por categoría + sobrante (si > 0)
+                // Gráficos de torta por categoría + por medio de pago
                 GraficoTortaGastos(
                   movimientosDelMes: movimientosMes,
                   totalIngresos: _totalIngresos,
@@ -280,31 +438,130 @@ class _HomePageState extends State<HomePage> {
 
                 // Encabezado del listado
                 Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 6,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         'Movimientos',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
+                        style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       if (movimientosMes.isNotEmpty)
                         Text(
-                          '${movimientosMes.length} registros',
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
+                          _hayFiltrosActivos
+                              ? '${movimientosFiltrados.length} de ${movimientosMes.length}'
+                              : '${movimientosMes.length} registros',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
                         ),
                     ],
                   ),
                 ),
 
-                // Listado o estado vacío
+                // Barra de búsqueda y filtros por medio de pago (solo si hay movimientos en el mes)
+                if (movimientosMes.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: TextField(
+                      controller: _busquedaController,
+                      onChanged: (valor) =>
+                          setState(() => _textoBusqueda = valor),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: 'Buscar por descripción o categoría...',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _textoBusqueda.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded),
+                                tooltip: 'Limpiar búsqueda',
+                                onPressed: () {
+                                  setState(() {
+                                    _busquedaController.clear();
+                                    _textoBusqueda = '';
+                                  });
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: colors.surfaceContainerHighest,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilterChip(
+                            label: const Text('Todos'),
+                            selected: _filtroMedioPago == null,
+                            onSelected: (_) =>
+                                setState(() => _filtroMedioPago = null),
+                          ),
+                        ),
+                        ...MedioPago.values.map(
+                          (medio) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: FilterChip(
+                              label: Text(medio.etiqueta),
+                              selected: _filtroMedioPago == medio,
+                              onSelected: (seleccionado) => setState(() {
+                                _filtroMedioPago = seleccionado ? medio : null;
+                              }),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_hayFiltrosActivos && movimientosFiltrados.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _filtroMedioPago != null
+                                ? 'Total en ${_filtroMedioPago!.etiqueta}'
+                                : 'Total filtrado',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          ),
+                          Text(
+                            '${subtotalFiltrado >= 0 ? '+' : '-'}${formatearARS(subtotalFiltrado.abs())}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: subtotalFiltrado >= 0
+                                      ? Colors.greenAccent.shade400
+                                      : Colors.redAccent.shade200,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                ],
+
+                // Listado o estados vacíos
                 if (movimientosMes.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(32),
@@ -326,9 +583,7 @@ class _HomePageState extends State<HomePage> {
                         Text(
                           'Arrancá cargando tu sueldo o ingreso principal para este mes.',
                           textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
+                          style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(color: colors.onSurfaceVariant),
                         ),
                         const SizedBox(height: 20),
@@ -342,8 +597,34 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                   )
+                else if (movimientosFiltrados.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.search_off_rounded,
+                          size: 48,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No hay movimientos que coincidan con el filtro.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          onPressed: _limpiarFiltros,
+                          icon: const Icon(Icons.filter_alt_off_rounded),
+                          label: const Text('Limpiar filtros'),
+                        ),
+                      ],
+                    ),
+                  )
                 else
-                  ...movimientosMes.map((mov) {
+                  ...movimientosFiltrados.map((mov) {
                     final esIngreso = mov.tipo == TipoMovimiento.ingreso;
                     final colorMonto = esIngreso
                         ? Colors.greenAccent.shade400
@@ -368,8 +649,10 @@ class _HomePageState extends State<HomePage> {
                           ),
                           alignment: Alignment.centerRight,
                           padding: const EdgeInsets.only(right: 20),
-                          child: const Icon(Icons.delete_outline,
-                              color: Colors.white),
+                          child: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.white,
+                          ),
                         ),
                         child: Card(
                           elevation: 0,
@@ -389,8 +672,9 @@ class _HomePageState extends State<HomePage> {
                               movimientoAEditar: mov,
                             ),
                             leading: CircleAvatar(
-                              backgroundColor:
-                                  colorMonto.withValues(alpha: 0.15),
+                              backgroundColor: colorMonto.withValues(
+                                alpha: 0.15,
+                              ),
                               child: Icon(
                                 esIngreso
                                     ? Icons.trending_up_rounded
@@ -400,8 +684,9 @@ class _HomePageState extends State<HomePage> {
                             ),
                             title: Text(
                               mov.descripcion,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w500),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                             subtitle: Text(
                               [
@@ -439,8 +724,9 @@ class _HomePageState extends State<HomePage> {
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _abrirFormulario(
-          tipoInicial:
-              tieneIngresos ? TipoMovimiento.gasto : TipoMovimiento.ingreso,
+          tipoInicial: tieneIngresos
+              ? TipoMovimiento.gasto
+              : TipoMovimiento.ingreso,
         ),
         icon: const Icon(Icons.add),
         label: Text(tieneIngresos ? 'Nuevo movimiento' : 'Cargar ingreso'),

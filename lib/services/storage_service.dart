@@ -2,11 +2,19 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/movimiento.dart';
+
+class ResultadoImportacion {
+  final List<Movimiento> movimientos;
+  final double? ultimaCotizacionUSD;
+
+  ResultadoImportacion({required this.movimientos, this.ultimaCotizacionUSD});
+}
 
 class StorageService {
   static const _claveMovimientos = 'movimientos_v1';
@@ -39,6 +47,76 @@ class StorageService {
     await prefs.setDouble(_claveUltimaCotizacion, cotizacion);
   }
 
+  // --- BACKUP EN JSON ---
+
+  Future<void> exportarBackupJSON(List<Movimiento> movimientos) async {
+    final ultimaCot = await cargarUltimaCotizacionUSD();
+    final payload = {
+      'app': 'Control de Finanzas AB',
+      'version': 1,
+      'fechaExportacion': DateTime.now().toIso8601String(),
+      'ultimaCotizacionUSD': ultimaCot,
+      'movimientos': movimientos.map((m) => m.toMap()).toList(),
+    };
+
+    final jsonString = const JsonEncoder.withIndent('  ').convert(payload);
+    final dir = await getTemporaryDirectory();
+    final ahora = DateTime.now();
+    final nombreArchivo =
+        'backup_finanzas_${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}.json';
+    final archivo = File('${dir.path}/$nombreArchivo');
+
+    await archivo.writeAsString(jsonString, flush: true);
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(archivo.path, mimeType: 'application/json')],
+        text: 'Backup de Control de Finanzas AB',
+      ),
+    );
+  }
+
+  Future<ResultadoImportacion?> importarBackupJSON() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+
+    if (result.isEmpty || result.single.path == null) {
+      return null; // El usuario canceló la selección
+    }
+
+    final file = File(result.single.path!);
+    final contenido = await file.readAsString();
+    final dynamic decoded = jsonDecode(contenido);
+
+    List<dynamic> listaRaw;
+    double? ultimaCot;
+
+    if (decoded is Map<String, dynamic> && decoded.containsKey('movimientos')) {
+      listaRaw = decoded['movimientos'] as List<dynamic>;
+      ultimaCot = (decoded['ultimaCotizacionUSD'] as num?)?.toDouble();
+    } else if (decoded is List<dynamic>) {
+      // Compatibilidad por si alguna vez importás solo la lista de movimientos
+      listaRaw = decoded;
+    } else {
+      throw const FormatException(
+        'El archivo JSON no tiene un formato válido.',
+      );
+    }
+
+    final movimientos = listaRaw
+        .map((item) => Movimiento.fromMap(item as Map<String, dynamic>))
+        .toList();
+
+    return ResultadoImportacion(
+      movimientos: movimientos,
+      ultimaCotizacionUSD: ultimaCot,
+    );
+  }
+
+  // --- EXPORTACIÓN A CSV ---
+
   String _escaparCSV(String valor) {
     if (valor.contains(';') || valor.contains('"') || valor.contains('\n')) {
       return '"${valor.replaceAll('"', '""')}"';
@@ -46,23 +124,21 @@ class StorageService {
     return valor;
   }
 
-  String _numComa(double valor) => valor.toStringAsFixed(2).replaceAll('.', ',');
+  String _numComa(double valor) =>
+      valor.toStringAsFixed(2).replaceAll('.', ',');
 
   String _fechaISO(DateTime f) =>
       '${f.year}-${f.month.toString().padLeft(2, '0')}-${f.day.toString().padLeft(2, '0')}';
 
   Future<void> exportarCSV(List<Movimiento> movimientos) async {
-    final ingresos = movimientos
-        .where((m) => m.tipo == TipoMovimiento.ingreso)
-        .toList()
-      ..sort((a, b) => a.fecha.compareTo(b.fecha));
+    final ingresos =
+        movimientos.where((m) => m.tipo == TipoMovimiento.ingreso).toList()
+          ..sort((a, b) => a.fecha.compareTo(b.fecha));
 
-    final gastos = movimientos
-        .where((m) => m.tipo == TipoMovimiento.gasto)
-        .toList()
-      ..sort((a, b) => a.fecha.compareTo(b.fecha));
+    final gastos =
+        movimientos.where((m) => m.tipo == TipoMovimiento.gasto).toList()
+          ..sort((a, b) => a.fecha.compareTo(b.fecha));
 
-    // Cálculos del resumen bimonetario
     final ingresosARS = ingresos
         .where((m) => m.moneda == Moneda.ars)
         .fold(0.0, (s, m) => s + m.monto);
@@ -82,27 +158,27 @@ class StorageService {
         .fold(0.0, (s, m) => s + m.montoEnARS);
 
     final disponibleARS = ingresosARS - gastosARS - gastosUSDEnARS;
-    final tasaAhorroARS =
-        ingresosARS > 0 ? (disponibleARS / ingresosARS) * 100 : 0.0;
+    final tasaAhorroARS = ingresosARS > 0
+        ? (disponibleARS / ingresosARS) * 100
+        : 0.0;
     final tasaAhorroUSD = ingresosUSD > 0
         ? ((ingresosUSD - gastosUSD) / ingresosUSD) * 100
         : 0.0;
 
     final cotizacionGuardada = await cargarUltimaCotizacionUSD();
-    final cotizacionRef = cotizacionGuardada ??
+    final cotizacionRef =
+        cotizacionGuardada ??
         (movimientos.any((m) => m.moneda == Moneda.usd)
             ? movimientos.lastWhere((m) => m.moneda == Moneda.usd).cotizacionUSD
             : 0.0);
 
     final buffer = StringBuffer();
 
-    // Título
     buffer.writeln(
       'CONTROL FINANCIERO: INGRESOS, GASTOS Y AHORRO;;;;;;;;;;;;;ANÁLISIS BIMONETARIO · ARS / USD',
     );
     buffer.writeln('');
 
-    // Bloque de resumen superior (alineado con las 2 tablas de abajo)
     buffer.writeln(
       'INGRESOS TOTALES;;;GASTOS TOTALES;;;DISPONIBLE PARA AHORRAR;;;% TASA DE AHORRO;;;COTIZACIÓN USD;',
     );
@@ -114,7 +190,6 @@ class StorageService {
     );
     buffer.writeln('');
 
-    // Encabezados de las dos tablas lado a lado
     buffer.writeln(
       'Fecha;Concepto;Categoría;Moneda;Monto;;Fecha de Pago;Concepto;Categoría;Medio de Pago;Moneda;Monto',
     );

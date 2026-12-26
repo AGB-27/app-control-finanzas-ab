@@ -137,9 +137,7 @@ class GraficoTortaGastos extends StatelessWidget {
       child: Card(
         elevation: 0,
         color: colors.surfaceContainerHighest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -147,9 +145,8 @@ class GraficoTortaGastos extends StatelessWidget {
             children: [
               Text(
                 'Distribución del mes',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
               LayoutBuilder(
@@ -194,13 +191,13 @@ class GraficoTortaGastos extends StatelessWidget {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (seccionCat != null) seccionCat,
+                      ?seccionCat,
                       if (seccionCat != null && seccionMedio != null) ...[
                         const SizedBox(height: 20),
                         const Divider(height: 1),
                         const SizedBox(height: 16),
                       ],
-                      if (seccionMedio != null) seccionMedio,
+                      ?seccionMedio,
                     ],
                   );
                 },
@@ -236,9 +233,9 @@ class _SeccionGrafico extends StatelessWidget {
         Text(
           subtitulo,
           style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: colors.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
+            color: colors.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 12),
         Row(
@@ -279,25 +276,25 @@ class _SeccionGrafico extends StatelessWidget {
                             p.etiqueta,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      fontWeight: p.esSobrante
-                                          ? FontWeight.bold
-                                          : FontWeight.w500,
-                                      color: p.esSobrante
-                                          ? Colors.greenAccent.shade400
-                                          : colors.onSurface,
-                                    ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  fontWeight: p.esSobrante
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: p.esSobrante
+                                      ? Colors.greenAccent.shade400
+                                      : colors.onSurface,
+                                ),
                           ),
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '${porcentaje.toStringAsFixed(1)}%',
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
                         ),
                       ],
                     ),
@@ -333,15 +330,15 @@ class _SeccionGrafico extends StatelessWidget {
                         child: Text(
                           p.esSobrante ? 'Disponible/Liquidez' : p.etiqueta,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    fontWeight: p.esSobrante
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                    color: p.esSobrante
-                                        ? Colors.greenAccent.shade400
-                                        : colors.onSurface,
-                                  ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontWeight: p.esSobrante
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: p.esSobrante
+                                    ? Colors.greenAccent.shade400
+                                    : colors.onSurface,
+                              ),
                         ),
                       ),
                     ],
@@ -351,11 +348,11 @@ class _SeccionGrafico extends StatelessWidget {
                 Text(
                   formatearARS(p.monto),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: p.esSobrante
-                            ? Colors.greenAccent.shade400
-                            : colors.onSurface,
-                      ),
+                    fontWeight: FontWeight.bold,
+                    color: p.esSobrante
+                        ? Colors.greenAccent.shade400
+                        : colors.onSurface,
+                  ),
                 ),
               ],
             ),

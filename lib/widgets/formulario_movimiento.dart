@@ -51,16 +51,17 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
 
   bool get _esEdicion => widget.movimientoInicial != null;
 
-  List<String> get _categoriasActuales => _tipo == TipoMovimiento.ingreso
-      ? _categoriasIngreso
-      : _categoriasGasto;
+  List<String> get _categoriasActuales =>
+      _tipo == TipoMovimiento.ingreso ? _categoriasIngreso : _categoriasGasto;
 
   double? get _equivalenteARS {
     if (_moneda != Moneda.usd) return null;
-    final monto =
-        double.tryParse(_montoController.text.trim().replaceAll(',', '.'));
-    final cot =
-        double.tryParse(_cotizacionController.text.trim().replaceAll(',', '.'));
+    final monto = double.tryParse(
+      _montoController.text.trim().replaceAll(',', '.'),
+    );
+    final cot = double.tryParse(
+      _cotizacionController.text.trim().replaceAll(',', '.'),
+    );
     if (monto == null || cot == null || monto <= 0 || cot <= 0) return null;
     return monto * cot;
   }
@@ -81,8 +82,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
       }
       _medioPago = mov.medioPago ?? MedioPago.transferencia;
       _fecha = mov.fecha;
-      _montoController.text =
-          mov.monto.toStringAsFixed(2).replaceAll(RegExp(r'\.00$'), '');
+      _montoController.text = mov.monto
+          .toStringAsFixed(2)
+          .replaceAll(RegExp(r'\.00$'), '');
       if (mov.moneda == Moneda.usd) {
         _cotizacionController.text = mov.cotizacionUSD
             .toStringAsFixed(2)
@@ -195,8 +197,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
   void _guardar() {
     if (!_formKey.currentState!.validate()) return;
 
-    final monto =
-        double.parse(_montoController.text.trim().replaceAll(',', '.'));
+    final monto = double.parse(
+      _montoController.text.trim().replaceAll(',', '.'),
+    );
     final cotizacion = _moneda == Moneda.usd
         ? double.parse(_cotizacionController.text.trim().replaceAll(',', '.'))
         : 1.0;
@@ -212,7 +215,8 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
 
     widget.onGuardar(
       Movimiento(
-        id: widget.movimientoInicial?.id ??
+        id:
+            widget.movimientoInicial?.id ??
             DateTime.now().microsecondsSinceEpoch.toString(),
         tipo: _tipo,
         moneda: _moneda,
@@ -247,11 +251,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                 _esEdicion
                     ? 'Editar movimiento'
                     : (_tipo == TipoMovimiento.ingreso
-                        ? 'Cargar ingreso'
-                        : 'Cargar gasto'),
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
+                          ? 'Cargar ingreso'
+                          : 'Cargar gasto'),
+                style: Theme.of(context).textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
@@ -274,10 +276,7 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
               const SizedBox(height: 12),
               SegmentedButton<Moneda>(
                 segments: const [
-                  ButtonSegment(
-                    value: Moneda.ars,
-                    label: Text('Pesos (ARS)'),
-                  ),
+                  ButtonSegment(value: Moneda.ars, label: Text('Pesos (ARS)')),
                   ButtonSegment(
                     value: Moneda.usd,
                     label: Text('Dólares (USD)'),
@@ -291,14 +290,16 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
               TextFormField(
                 controller: _montoController,
                 autofocus: !_esEdicion,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
                 ],
                 decoration: InputDecoration(
-                  labelText:
-                      _moneda == Moneda.usd ? 'Monto (USD)' : 'Monto (ARS)',
+                  labelText: _moneda == Moneda.usd
+                      ? 'Monto (USD)'
+                      : 'Monto (ARS)',
                   prefixText: _moneda == Moneda.usd ? 'US\$ ' : '\$ ',
                   border: const OutlineInputBorder(),
                 ),
@@ -306,7 +307,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                   if (valor == null || valor.trim().isEmpty) {
                     return 'Ingresá un monto';
                   }
-                  final num = double.tryParse(valor.trim().replaceAll(',', '.'));
+                  final num = double.tryParse(
+                    valor.trim().replaceAll(',', '.'),
+                  );
                   if (num == null || num <= 0) {
                     return 'Ingresá un número mayor a 0';
                   }
@@ -317,8 +320,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _cotizacionController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
                   ],
@@ -333,8 +337,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                     if (valor == null || valor.trim().isEmpty) {
                       return 'Ingresá la cotización del dólar';
                     }
-                    final num =
-                        double.tryParse(valor.trim().replaceAll(',', '.'));
+                    final num = double.tryParse(
+                      valor.trim().replaceAll(',', '.'),
+                    );
                     if (num == null || num <= 0) {
                       return 'Ingresá una cotización mayor a 0';
                     }
@@ -346,9 +351,9 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                   Text(
                     'Equivale a ${formatearARS(eqARS)}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ],
@@ -371,16 +376,17 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                 label: Text('Fecha: ${formatearSoloFecha(_fecha)}'),
                 style: OutlinedButton.styleFrom(
                   alignment: Alignment.centerLeft,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
               Text(
                 'Categoría',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                style: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(color: colors.onSurfaceVariant),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -410,9 +416,8 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                 const SizedBox(height: 14),
                 Text(
                   'Medio de pago',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(color: colors.onSurfaceVariant),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -436,8 +441,8 @@ class _FormularioMovimientoState extends State<FormularioMovimiento> {
                     _esEdicion
                         ? 'Guardar cambios'
                         : (_tipo == TipoMovimiento.ingreso
-                            ? 'Guardar ingreso'
-                            : 'Guardar gasto'),
+                              ? 'Guardar ingreso'
+                              : 'Guardar gasto'),
                   ),
                 ),
               ),

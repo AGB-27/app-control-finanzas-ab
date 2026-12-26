@@ -31,9 +31,7 @@ class IndicadorResumen extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 titulo,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: color, fontWeight: FontWeight.w600),
               ),
             ],
@@ -43,9 +41,8 @@ class IndicadorResumen extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Text(
               monto,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
             ),
           ),
         ],
